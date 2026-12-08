@@ -7,7 +7,7 @@ tags: ["ai", "kubernetes", "security"]
 featured: true
 ---
 
-*Updated December 8, 2026: new diagrams for the communication stack, the node and the three network paths, plus corrections on NCCL, PCIe switches and NVSwitch.*
+*Updated December 8, 2026: new diagrams for the communication stack, the node and the three network paths, plus corrections on NCCL, PCIe switches, NVSwitch and the storage path.*
 
 In 1984, [John Gage coined "the network is the computer"](https://en.wikipedia.org/wiki/The_Network_is_the_Computer) as a slogan for Sun Microsystems. Four decades later, GPU clusters prove him right in the most literal sense. A single [NVIDIA H100 SXM delivers 3,958 TFLOPS of FP8 Tensor Core throughput](https://resources.nvidia.com/en-us-gpu-resources/h100-datasheet-24306) with [2:4 structured sparsity](https://developer.nvidia.com/blog/accelerating-inference-with-sparsity-using-ampere-and-tensorrt/). Even at the dense rate of 1,979 TFLOPS, raw compute is not the limiting factor. What determines whether GPUs spend their cycles on matrix operations or stalling is the communication fabric: how fast gradients synchronize across devices, how quickly KV-cache moves between prefill and decode GPUs, and how efficiently model weights load from storage.
 
@@ -44,21 +44,21 @@ Both require ConnectX-5 or later, compatible GPU firmware, and MLNX_OFED kernel 
 
 Standard Kubernetes networking gives each pod a single interface on a flat overlay. GPU workloads that need RDMA access to dedicated high-speed fabric require a multi-network architecture.
 
-<img src="/images/gpu-cluster-networking-light.png" alt="GPU worker node from pod to hardware: container-0 has eth0 on Open vSwitch for management, net0 as an SR-IOV RDMA VF on ConnectX-7 for GPU-to-GPU traffic, and net1 on IPVLAN over a ConnectX-6 bond for storage. Eight H100 GPUs share an NVLink mesh through NVSwitch and reach the NICs directly with GPUDirect RDMA and GPUDirect Storage" class="dark:hidden">
-<img src="/images/gpu-cluster-networking-dark.png" alt="GPU worker node from pod to hardware: container-0 has eth0 on Open vSwitch for management, net0 as an SR-IOV RDMA VF on ConnectX-7 for GPU-to-GPU traffic, and net1 on IPVLAN over a ConnectX-6 bond for storage. Eight H100 GPUs share an NVLink mesh through NVSwitch and reach the NICs directly with GPUDirect RDMA and GPUDirect Storage" class="hidden dark:block">
+<img src="/images/gpu-cluster-networking-light.png" alt="GPU worker node from pod to hardware: container-0 has eth0 on Open vSwitch for management, net0 as an SR-IOV RDMA VF on ConnectX-7 for GPU-to-GPU traffic, and net1 on IPVLAN with a shared RDMA device on a ConnectX-6 bond for storage. Eight H100 GPUs share an NVLink mesh through NVSwitch and reach the NICs directly with GPUDirect RDMA and GPUDirect Storage" class="dark:hidden">
+<img src="/images/gpu-cluster-networking-dark.png" alt="GPU worker node from pod to hardware: container-0 has eth0 on Open vSwitch for management, net0 as an SR-IOV RDMA VF on ConnectX-7 for GPU-to-GPU traffic, and net1 on IPVLAN with a shared RDMA device on a ConnectX-6 bond for storage. Eight H100 GPUs share an NVLink mesh through NVSwitch and reach the NICs directly with GPUDirect RDMA and GPUDirect Storage" class="hidden dark:block">
 
 The management plane uses Open vSwitch (OVS), providing the standard pod network for API traffic, health checks, and control plane communication. 
 
 For GPU communication, pods get additional interfaces through [Multus CNI](https://github.com/k8snetworkplumbingwg/multus-cni). SR-IOV virtual functions carved from physical ConnectX NICs are passed directly into pods, giving each container a hardware-backed interface with full RDMA capability. VFs are allocated by the SR-IOV device plugin and requested through standard Kubernetes resource declarations (`rdma/rdma_vf`).
 
-[IPVLAN](https://www.kernel.org/doc/html/latest/networking/ipvlan.html) provides a third attachment for storage traffic (GDS), backed by ConnectX-6 NICs on a separate VLAN for traffic isolation. IPVLAN interfaces share the host's MAC address while getting their own IP, useful where switches limit MAC addresses per port.
+[IPVLAN](https://www.kernel.org/doc/html/latest/networking/ipvlan.html) provides a third attachment for storage traffic (GDS), backed by ConnectX-6 NICs on a separate VLAN for traffic isolation. IPVLAN interfaces share the host's MAC address while getting their own IP, useful where switches limit MAC addresses per port. On its own, IPVLAN is a plain kernel interface: pair it, or MACVLAN, with the RDMA shared device plugin so GDS can use NFS over RDMA or NVMe-oF. Without RDMA, GDS falls back to copies through system RAM.
 
 Policy enforcement uses [Gatekeeper (OPA)](https://open-policy-agent.github.io/gatekeeper/) to control which namespaces can access SR-IOV resources. Pods in approved namespaces get ConnectX-7 RDMA VFs for GPUDirect; others are restricted to the standard OVS network. This prevents unprivileged workloads from consuming high-speed network resources and enforces tenant isolation.
 
 End to end, each path looks like this:
 
-<img src="/images/gpu-network-paths-light.png" alt="The three network paths end to end. Management: eth0, Open vSwitch, host NIC, cluster LAN, API server. GPU to GPU: GPU memory, ConnectX-7 VF, InfiniBand or RoCE fabric, ConnectX-7 VF on the other node, GPU memory. GPU to storage: GPU memory with GPUDirect Storage, net1 on IPVLAN, ConnectX-6 bond, storage VLAN, NVMe and NFS" class="dark:hidden">
-<img src="/images/gpu-network-paths-dark.png" alt="The three network paths end to end. Management: eth0, Open vSwitch, host NIC, cluster LAN, API server. GPU to GPU: GPU memory, ConnectX-7 VF, InfiniBand or RoCE fabric, ConnectX-7 VF on the other node, GPU memory. GPU to storage: GPU memory with GPUDirect Storage, net1 on IPVLAN, ConnectX-6 bond, storage VLAN, NVMe and NFS" class="hidden dark:block">
+<img src="/images/gpu-network-paths-light.png" alt="The three network paths end to end. Management: eth0, Open vSwitch, host NIC, cluster LAN, API server. GPU to GPU: GPU memory, ConnectX-7 VF, InfiniBand or RoCE fabric, ConnectX-7 VF on the other node, GPU memory. GPU to storage: GPU memory with GPUDirect Storage, net1 on IPVLAN with shared RDMA, ConnectX-6 bond, storage VLAN, NFS or NVMe-oF over RDMA" class="dark:hidden">
+<img src="/images/gpu-network-paths-dark.png" alt="The three network paths end to end. Management: eth0, Open vSwitch, host NIC, cluster LAN, API server. GPU to GPU: GPU memory, ConnectX-7 VF, InfiniBand or RoCE fabric, ConnectX-7 VF on the other node, GPU memory. GPU to storage: GPU memory with GPUDirect Storage, net1 on IPVLAN with shared RDMA, ConnectX-6 bond, storage VLAN, NFS or NVMe-oF over RDMA" class="hidden dark:block">
 
 ## Parallelism Strategies and Network Requirements
 
@@ -86,4 +86,4 @@ The [NVIDIA Network Operator](https://docs.nvidia.com/networking/display/kuberne
 
 ## Closing Thoughts
 
-After all the jargon and "hyperlink soup", it comes down to this: the path from OFED drivers through ConnectX NICs, RDMA transport and NCCL decides whether GPUs compute or wait. On Kubernetes, that path runs through Multus, SR-IOV and GPUDirect, and it is worth getting right before buying more GPUs.
+After all the jargon and "hyperlink soup", it comes down to this: the path from OFED drivers through ConnectX NICs, RDMA transport and NCCL decides whether GPUs compute or wait. On Kubernetes, Multus, SR-IOV and GPUDirect are one way to build that path. Whichever you choose, get it right before buying more GPUs.

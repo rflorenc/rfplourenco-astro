@@ -136,7 +136,7 @@ def networking(theme):
     ovs = d.node('rh-hub', 'Open vSwitch', 'pod network', cx[0], y, cw)
     sriov = d.node('rh-hub', 'SR-IOV CNI', 'via Multus', cx[1], y, cw)
     gdp = d.node('rh-container', 'Device plugin', 'GPUs to the pod', cx[2], y, cw)
-    ipvlan = d.node('rh-hub', 'IPVLAN CNI', 'via Multus', cx[3], y, cw)
+    ipvlan = d.node('rh-hub', 'IPVLAN CNI', 'plus shared RDMA', cx[3], y, cw)
 
     y = d.row('NICs', 40, 420, 1166)
     mnic = d.node('rh-router-load-balancer', 'Host NIC', 'to the cluster LAN', cx[0], y, cw)
@@ -166,7 +166,7 @@ def networking(theme):
     d.text('<b>Network paths</b>', 40, 840, 170, 40, size=20)
     for i, (title, sub) in enumerate((('Management', 'eth0, Open vSwitch, host NIC'),
                                       ('GPU to GPU', 'net0, SR-IOV VF on ConnectX-7, GPUDirect RDMA'),
-                                      ('GPU to storage', 'net1, IPVLAN on the ConnectX-6 bond, GPUDirect Storage'))):
+                                      ('GPU to storage', 'net1, IPVLAN plus RDMA on ConnectX-6, GPUDirect Storage'))):
         x = 240 + i * 330
         d.badge(i + 1, '', x + 17, 860)
         d.rich(title, sub, x + 46, 818, 270, 84, size=18)
@@ -231,10 +231,10 @@ def paths(theme):
                               ('rh-telecommunications', 'GPU fabric', 'InfiniBand or RoCE'),
                               ('rh-router-load-balancer', 'ConnectX-7', 'VF on node B'), ('rh-gpu', 'GPU memory', 'node B')],
          'RDMA with kernel bypass. GPUDirect RDMA lets the NIC read and write GPU memory directly, driven by NCCL.'),
-        ('GPU to storage', True, [('rh-gpu', 'GPU memory', 'GPUDirect Storage'), ('rh-link', 'net1', 'IPVLAN'),
+        ('GPU to storage', True, [('rh-gpu', 'GPU memory', 'GPUDirect Storage'), ('rh-link', 'net1', 'IPVLAN + RDMA'),
                                   ('rh-router-load-balancer', 'ConnectX-6', 'bond'),
-                                  ('rh-hub', 'VLAN 100', 'storage network'), ('rh-server', 'Storage', 'NVMe and NFS')],
-         'Data lands in GPU memory with no bounce buffer in system RAM. Its own VLAN keeps it off the GPU fabric.'),
+                                  ('rh-hub', 'VLAN 100', 'storage network'), ('rh-server', 'Storage', 'NFS or NVMe-oF')],
+         'NFS over RDMA or NVMe-oF lands data in GPU memory with no bounce buffer. Without RDMA, GDS copies through system RAM.'),
     ]
     for i, (title, hot, hops, note) in enumerate(lanes):
         y = 20 + i * 230
@@ -243,7 +243,7 @@ def paths(theme):
         d.text(f'<b>{title}</b>', 84, y + 13, 600, 38, size=22)
         ids = [d.node(ic, t, sub, cx[j], y + 62, cw) for j, (ic, t, sub) in enumerate(hops)]
         for a, b in zip(ids, ids[1:]):
-            d.edge(a, b, right, left, accent=hot, both=True)
+            d.edge(a, b, right, left, accent=hot, plain=True)
         d.text(note, 39, y + 160, 1168, 36, size=17, color=d.t['muted'])
     return d
 
