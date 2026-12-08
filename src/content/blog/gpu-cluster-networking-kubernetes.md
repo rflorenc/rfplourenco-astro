@@ -2,9 +2,12 @@
 title: "GPU Cluster Networking on Kubernetes"
 description: "How pods get direct GPU-to-network and GPU-to-storage access on Kubernetes: SR-IOV, Multus, GPUDirect and the NVIDIA stack."
 date: 2026-06-28
+updated: 2026-12-08
 tags: ["ai", "kubernetes", "security"]
 featured: true
 ---
+
+*Updated December 8, 2026: new diagrams for the communication stack, the node and the three network paths, plus corrections on NCCL, PCIe switches and NVSwitch.*
 
 In 1984, [John Gage coined "the network is the computer"](https://en.wikipedia.org/wiki/The_Network_is_the_Computer) as a slogan for Sun Microsystems. Four decades later, GPU clusters prove him right in the most literal sense. A single [NVIDIA H100 SXM delivers 3,958 TFLOPS of FP8 Tensor Core throughput](https://resources.nvidia.com/en-us-gpu-resources/h100-datasheet-24306) with [2:4 structured sparsity](https://developer.nvidia.com/blog/accelerating-inference-with-sparsity-using-ampere-and-tensorrt/). Even at the dense rate of 1,979 TFLOPS, raw compute is not the limiting factor. What determines whether GPUs spend their cycles on matrix operations or stalling is the communication fabric: how fast gradients synchronize across devices, how quickly KV-cache moves between prefill and decode GPUs, and how efficiently model weights load from storage.
 
@@ -51,6 +54,11 @@ For GPU communication, pods get additional interfaces through [Multus CNI](https
 [IPVLAN](https://www.kernel.org/doc/html/latest/networking/ipvlan.html) provides a third attachment for storage traffic (GDS), backed by ConnectX-6 NICs on a separate VLAN for traffic isolation. IPVLAN interfaces share the host's MAC address while getting their own IP, useful where switches limit MAC addresses per port.
 
 Policy enforcement uses [Gatekeeper (OPA)](https://open-policy-agent.github.io/gatekeeper/) to control which namespaces can access SR-IOV resources. Pods in approved namespaces get ConnectX-7 RDMA VFs for GPUDirect; others are restricted to the standard OVS network. This prevents unprivileged workloads from consuming high-speed network resources and enforces tenant isolation.
+
+End to end, each path looks like this:
+
+<img src="/images/gpu-network-paths-light.png" alt="The three network paths end to end. Management: eth0, Open vSwitch, host NIC, cluster LAN, API server. GPU to GPU: GPU memory, ConnectX-7 VF, InfiniBand or RoCE fabric, ConnectX-7 VF on the other node, GPU memory. GPU to storage: GPU memory with GPUDirect Storage, net1 on IPVLAN, ConnectX-6 bond, storage VLAN, NVMe and NFS" class="dark:hidden">
+<img src="/images/gpu-network-paths-dark.png" alt="The three network paths end to end. Management: eth0, Open vSwitch, host NIC, cluster LAN, API server. GPU to GPU: GPU memory, ConnectX-7 VF, InfiniBand or RoCE fabric, ConnectX-7 VF on the other node, GPU memory. GPU to storage: GPU memory with GPUDirect Storage, net1 on IPVLAN, ConnectX-6 bond, storage VLAN, NVMe and NFS" class="hidden dark:block">
 
 ## Parallelism Strategies and Network Requirements
 

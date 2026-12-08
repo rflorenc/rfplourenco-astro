@@ -217,7 +217,38 @@ def stack(theme):
     return d
 
 
+def paths(theme):
+    d = Diagram('gpu-network-paths', 1246, 710, theme)
+    cw, gap, x0 = 216, 22, 39
+    cx = [x0 + j * (cw + gap) for j in range(5)]
+    right, left = (1, 0.5), (0, 0.5)
+    lanes = [
+        ('Management', False, [('rh-link', 'eth0', 'pod interface'), ('rh-hub', 'Open vSwitch', 'pod network'),
+                               ('rh-router-load-balancer', 'Host NIC', 'kernel TCP/IP'),
+                               ('rh-hub', 'Cluster LAN', 'routed network'), ('rh-server', 'API server', 'and other pods')],
+         'Kernel TCP/IP: the CPU handles every packet. Fine for API calls, health checks and control traffic.'),
+        ('GPU to GPU', True, [('rh-gpu', 'GPU memory', 'node A'), ('rh-router-load-balancer', 'ConnectX-7', 'VF as net0'),
+                              ('rh-telecommunications', 'GPU fabric', 'InfiniBand or RoCE'),
+                              ('rh-router-load-balancer', 'ConnectX-7', 'VF on node B'), ('rh-gpu', 'GPU memory', 'node B')],
+         'RDMA with kernel bypass. GPUDirect RDMA lets the NIC read and write GPU memory directly, driven by NCCL.'),
+        ('GPU to storage', True, [('rh-gpu', 'GPU memory', 'GPUDirect Storage'), ('rh-link', 'net1', 'IPVLAN'),
+                                  ('rh-router-load-balancer', 'ConnectX-6', 'bond'),
+                                  ('rh-hub', 'VLAN 100', 'storage network'), ('rh-server', 'Storage', 'NVMe and NFS')],
+         'Data lands in GPU memory with no bounce buffer in system RAM. Its own VLAN keeps it off the GPU fabric.'),
+    ]
+    for i, (title, hot, hops, note) in enumerate(lanes):
+        y = 20 + i * 230
+        d.panel('', 20, y, 1206, 210)
+        d.badge(i + 1, '', 54, y + 32)
+        d.text(f'<b>{title}</b>', 84, y + 13, 600, 38, size=22)
+        ids = [d.node(ic, t, sub, cx[j], y + 62, cw) for j, (ic, t, sub) in enumerate(hops)]
+        for a, b in zip(ids, ids[1:]):
+            d.edge(a, b, right, left, accent=hot, both=True)
+        d.text(note, 39, y + 160, 1168, 36, size=17, color=d.t['muted'])
+    return d
+
+
 if __name__ == '__main__':
-    for build in (networking, stack):
+    for build in (networking, paths, stack):
         for theme in THEMES:
             build(theme).render()

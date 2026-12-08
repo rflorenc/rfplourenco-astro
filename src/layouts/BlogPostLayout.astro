@@ -7,13 +7,9 @@ interface Props {
 }
 
 const { post } = Astro.props;
-const { title, description, date, tags } = post.data;
+const { title, description, date, updated, tags } = post.data;
 
-const formattedDate = new Date(date).toLocaleDateString('en-US', {
-  year: 'numeric',
-  month: 'long',
-  day: 'numeric',
-});
+const fmt = (d: Date) => d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
 ---
 
 <BaseLayout title={`${title} — re:shift`} description={description}>
@@ -26,13 +22,12 @@ const formattedDate = new Date(date).toLocaleDateString('en-US', {
       >
         &larr; Back to blog
       </a>
-      <time
-        datetime={date.toISOString()}
-        class="block text-sm mb-3"
-        style={`color: var(--color-text-secondary);`}
-      >
-        {formattedDate}
-      </time>
+      <p class="text-sm mb-3" style={`color: var(--color-text-secondary);`}>
+        <time datetime={date.toISOString()}>{fmt(date)}</time>
+        {updated && (
+          <span> · Updated <time datetime={updated.toISOString()}>{fmt(updated)}</time></span>
+        )}
+      </p>
       <h1 class="text-3xl md:text-4xl font-bold tracking-tighter leading-tight">
         {title}
       </h1>
